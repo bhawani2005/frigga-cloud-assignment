@@ -1,0 +1,9 @@
+{
+  "name": "Room Duty",
+  "short_name": "Room Duty",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F5F6FA",
+  "theme_color": "#2563EB",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

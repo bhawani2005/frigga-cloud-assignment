@@ -1,0 +1,3 @@
+{
+  "rewrites": [{ "source": "/((?!firebase-messaging-sw\\.js|manifest\\.webmanifest|icon\\.svg|assets/).*)", "destination": "/index.html" }]
+}
