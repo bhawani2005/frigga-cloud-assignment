@@ -31,7 +31,7 @@ export async function getOrCreateMeal(roomId, date, mealType) {
 }
 
 export const isManager = (meal, user) =>
-  user.role === 'admin' || meal.cookIds.length === 0 || meal.cookIds.some((c) => String(c) === user.id);
+  user.role === 'admin' || meal.cookIds.some((c) => String(c) === user.id);
 
 async function tally(meal) {
   const [options, votes] = await Promise.all([

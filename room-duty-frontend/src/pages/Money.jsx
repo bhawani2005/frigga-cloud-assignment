@@ -118,7 +118,8 @@ export default function Money() {
 }
 
 function AddExpense({ onBack, onDone }) {
-  const { user } = useAuth();
+  const { user, room } = useAuth();
+  const canUseFund = user.role === 'admin' || room?.fundCollectorId === user.id;
   const [users, setUsers] = useState([]);
   const [f, setF] = useState({ amount: '', title: '', category: 'groceries', paidBy: user.id, fromFund: false });
   const [split, setSplit] = useState([]);
@@ -143,9 +144,11 @@ function AddExpense({ onBack, onDone }) {
         <label>What for?<input value={f.title} maxLength={60} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. Vegetables" /></label>
         <div className="chips">{CATS.map((c) => (
           <button key={c} className={`chip ${f.category === c ? 'ok' : ''}`} style={f.category === c ? {} : { background: 'var(--line)' }} onClick={() => setF({ ...f, category: c })}>{c}</button>))}</div>
-        <div className="chips">
-          <button className={`chip ${f.fromFund ? 'ok' : ''}`} style={f.fromFund ? {} : { background: 'var(--line)' }} onClick={() => setF({ ...f, fromFund: !f.fromFund })}>{f.fromFund ? '✓ ' : ''}Pay from room fund</button>
-        </div>
+        {canUseFund && (
+          <div className="chips">
+            <button className={`chip ${f.fromFund ? 'ok' : ''}`} style={f.fromFund ? {} : { background: 'var(--line)' }} onClick={() => setF({ ...f, fromFund: !f.fromFund })}>{f.fromFund ? '✓ ' : ''}Pay from room fund</button>
+          </div>
+        )}
         {f.fromFund ? <p className="muted small">Taken from the room fund. Nobody owes anybody.</p> : (<>
         <label>Paid by<select value={f.paidBy} onChange={(e) => setF({ ...f, paidBy: e.target.value })}>
           {users.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === user.id ? ' (you)' : ''}</option>)}</select></label>

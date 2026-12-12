@@ -44,7 +44,7 @@ export async function register(req, res) {
 
   if (name.length < 2 || name.length > 30) throw httpError(400, 'Name must be 2 to 30 characters');
   if (!EMAIL_RE.test(email)) throw httpError(400, 'Enter a valid email address');
-  if (password.length < 4 || password.length > 64) throw httpError(400, 'Password must be at least 4 characters');
+  if (password.length < 6 || password.length > 64) throw httpError(400, 'Password must be 6 to 64 characters');
 
   if (await User.exists({ email })) throw httpError(409, 'An account with this email already exists');
 

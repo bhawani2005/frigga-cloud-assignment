@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import Room, { DEFAULT_ROOM_DUTIES } from '../models/Room.js';
 import User from '../models/User.js';
 import { signToken } from '../middleware/auth.js';
@@ -13,7 +14,7 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 async function generateRoomCode() {
   for (let attempt = 0; attempt < 15; attempt++) {
     let code = '';
-    for (let i = 0; i < 6; i++) code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    for (let i = 0; i < 8; i++) code += CODE_CHARS[crypto.randomInt(0, CODE_CHARS.length)];
     if (!(await Room.exists({ code }))) return code;
   }
   throw httpError(500, 'Could not generate a room code, try again');

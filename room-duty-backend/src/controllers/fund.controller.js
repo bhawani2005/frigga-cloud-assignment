@@ -6,6 +6,7 @@ import { httpError } from '../middleware/error.js';
 import { toPaise, toRupees } from '../services/money.service.js';
 import { sendToUsers } from '../services/notify.service.js';
 import { todayStr } from '../utils/dates.js';
+import { withLock, withOptionalTransaction } from '../utils/locks.js';
 
 const DEFAULT_TARGET = 1000_00;
 const inr = (paise) => `₹${toRupees(paise).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -73,18 +74,29 @@ export async function getFund(req, res) {
 
 export async function markFundPaid(req, res) {
   const month = todayStr().slice(0, 7);
-  const room = await getRoom(req.user.roomId);
-  const t = room.fundTarget ?? DEFAULT_TARGET;
-  const mine = await Contribution.find({ roomId: room._id, month, userId: req.user.id });
-  const due = t - sum(mine);
-  const amount = req.body.amount ? toPaise(req.body.amount) : due;
-  if (!(amount >= 100) || amount > due) throw httpError(400, due > 0 ? `You can pay up to ${inr(due)} this month` : 'You have already paid this month');
-  const cid = await collectorId(room);
-  if (cid === req.user.id) throw httpError(400, 'You collect the fund, ask the admin to mark it');
-  const c = await Contribution.create({ roomId: room._id, userId: req.user.id, amount, month, status: 'marked', createdBy: req.user.id });
+  const c = await withLock(`fund:${req.user.roomId}`, () =>
+    withOptionalTransaction(async (session) => {
+      const room = await Room.findById(req.user.roomId).session(session);
+      if (!room) throw httpError(404, 'Room not found');
+      const t = room.fundTarget ?? DEFAULT_TARGET;
+      const mine = await Contribution.find({ roomId: room._id, month, userId: req.user.id }).session(session);
+      const due = t - sum(mine);
+      const amount = req.body.amount ? toPaise(req.body.amount) : due;
+      if (!(amount >= 100) || amount > due) {
+        throw httpError(400, due > 0 ? `You can pay up to ${inr(due)} this month` : 'You have already paid this month');
+      }
+      const cid = await collectorId(room);
+      if (cid === req.user.id) throw httpError(400, 'You collect the fund, ask the admin to mark it');
+      const [created] = await Contribution.create(
+        [{ roomId: room._id, userId: req.user.id, amount, month, status: 'marked', createdBy: req.user.id }],
+        session ? { session } : {}
+      );
+      return { created, cid };
+    })
+  );
   const me = await User.findById(req.user.id);
-  sendToUsers([cid], { title: 'Fund payment to verify', body: `${me.name} says they paid ${inr(amount)} to the room fund. Please check and confirm.` }).catch(() => {});
-  res.status(201).json({ id: c._id });
+  sendToUsers([c.cid], { title: 'Fund payment to verify', body: `${me.name} says they paid ${inr(c.created.amount)} to the room fund. Please check and confirm.` }).catch(() => {});
+  res.status(201).json({ id: c.created._id });
 }
 
 export async function confirmFundPayment(req, res) {

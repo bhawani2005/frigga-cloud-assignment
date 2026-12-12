@@ -84,7 +84,7 @@ export default function RoomSetup() {
           <ArrowLeft size={16} /> Back
         </button>
         <h1>Join an existing room</h1>
-        <p className="muted small">Ask your roommate for the 6-character room code shown in their app.</p>
+        <p className="muted small">Ask your roommate for the room code shown in their app.</p>
 
         <form className="card form" onSubmit={submitJoin}>
           <label>
@@ -92,7 +92,7 @@ export default function RoomSetup() {
             <input
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
-              placeholder="e.g. RD4K9P"
+              placeholder="e.g. RD4K9P2M"
               required
               autoFocus
               style={{ textAlign: 'center', letterSpacing: 4, fontWeight: 700, fontSize: 22 }}

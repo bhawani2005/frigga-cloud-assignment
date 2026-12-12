@@ -19,8 +19,9 @@ import * as user from '../controllers/user.controller.js';
 
 const router = Router();
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+const roomJoinLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false });
 
-router.get('/live', liveStream);
+router.get('/live', requireAuth, liveStream);
 router.use(broadcastOnWrite);
 
 router.get('/health', (_req, res) => res.json({ ok: true }));
@@ -31,8 +32,8 @@ router.post('/auth/login', authLimiter, h(auth.login));
 router.get('/auth/me', requireAuth, h(auth.me));
 
 // Rooms (Create room with custom duties, or join with room code)
-router.post('/rooms', requireAuth, h(room.createRoom));
-router.post('/rooms/join', requireAuth, h(room.joinRoom));
+router.post('/rooms', requireAuth, roomJoinLimiter, h(room.createRoom));
+router.post('/rooms/join', requireAuth, roomJoinLimiter, h(room.joinRoom));
 router.post('/rooms/leave', requireAuth, requireRoom, h(room.leaveRoom));
 router.get('/rooms/me', requireAuth, requireRoom, h(room.getMyRoom));
 router.put('/rooms/me/duties', requireAuth, requireRoom, h(room.updateRoomDuties));

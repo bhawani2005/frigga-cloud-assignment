@@ -1,20 +1,8 @@
-import jwt from 'jsonwebtoken';
-import { env } from './config/env.js';
-import User from './models/User.js';
-
 const clients = new Set();
 
-/** GET /api/live?token=... : keeps an SSE stream open scoped to the user's room. */
-export async function liveStream(req, res) {
-  let roomId = null;
-  try {
-    const payload = jwt.verify(String(req.query.token || ''), env.jwtSecret);
-    const user = await User.findById(payload.sub, 'roomId');
-    if (!user) return res.status(401).end();
-    roomId = user.roomId ? String(user.roomId) : null;
-  } catch {
-    return res.status(401).end();
-  }
+/** GET /api/live : keeps an authenticated SSE stream open scoped to req.user.roomId (token in Authorization header). */
+export function liveStream(req, res) {
+  const roomId = req.user?.roomId ? String(req.user.roomId) : null;
   res.set({
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache, no-transform',

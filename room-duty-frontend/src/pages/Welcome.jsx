@@ -114,9 +114,9 @@ export default function Welcome() {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="At least 4 characters"
+            placeholder={step === 'register' ? 'At least 6 characters' : 'Your password'}
             required
-            minLength={4}
+            minLength={step === 'register' ? 6 : 4}
           />
         </label>
         {error && <p className="error">{error}</p>}

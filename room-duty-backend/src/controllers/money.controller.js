@@ -1,16 +1,29 @@
+import Contribution from '../models/Contribution.js';
 import Expense, { CATEGORIES } from '../models/Expense.js';
+import Room from '../models/Room.js';
 import Settlement from '../models/Settlement.js';
 import User from '../models/User.js';
 import { balancesFor, netBalances, settlePlan, netBetween, splitEqually, toPaise, toRupees } from '../services/money.service.js';
 import { sendToUsers } from '../services/notify.service.js';
 import { httpError } from '../middleware/error.js';
 import { todayStr } from '../utils/dates.js';
+import { withLock, withOptionalTransaction } from '../utils/locks.js';
 
 const inr = (paise) => `₹${toRupees(paise).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const MAX_PAISE = 10_00_000 * 100;
 
+async function isFundManager(req, room) {
+  if (req.user.role === 'admin') return true;
+  if (room?.fundCollectorId && String(room.fundCollectorId) === req.user.id) return true;
+  return false;
+}
+
 export async function listExpenses(req, res) {
-  const expenses = await Expense.find({ roomId: req.user.roomId }).sort({ createdAt: -1 }).limit(30).populate('paidBy', 'name');
+  const [expenses, room] = await Promise.all([
+    Expense.find({ roomId: req.user.roomId }).sort({ createdAt: -1 }).limit(30).populate('paidBy', 'name'),
+    Room.findById(req.user.roomId, 'fundCollectorId'),
+  ]);
+  const fundMgr = await isFundManager(req, room);
   res.json(
     expenses.map((e) => ({
       id: e._id,
@@ -22,7 +35,9 @@ export async function listExpenses(req, res) {
       splitCount: e.splits.length,
       myShare: toRupees(e.splits.find((s) => String(s.userId) === req.user.id)?.share || 0),
       date: e.date,
-      canDelete: req.user.role === 'admin' || String(e.createdBy) === req.user.id || String(e.paidBy._id) === req.user.id,
+      canDelete: e.fromFund
+        ? fundMgr
+        : req.user.role === 'admin' || String(e.createdBy) === req.user.id || String(e.paidBy._id) === req.user.id,
     }))
   );
 }
@@ -35,7 +50,27 @@ export async function addExpense(req, res) {
   const category = CATEGORIES.includes(req.body.category) ? req.body.category : 'other';
 
   if (req.body.fromFund) {
-    const expense = await Expense.create({ roomId: req.user.roomId, title, amount, category, paidBy: req.user.id, splits: [], fromFund: true, createdBy: req.user.id, date: todayStr() });
+    const expense = await withLock(`fund:${req.user.roomId}`, () =>
+      withOptionalTransaction(async (session) => {
+        const room = await Room.findById(req.user.roomId).session(session);
+        if (!(await isFundManager(req, room))) {
+          throw httpError(403, 'Only the admin or fund collector can spend from the room fund');
+        }
+        const [contribs, spent] = await Promise.all([
+          Contribution.find({ roomId: req.user.roomId, status: { $ne: 'marked' } }).session(session),
+          Expense.find({ roomId: req.user.roomId, fromFund: true }).session(session),
+        ]);
+        const available = contribs.reduce((s, c) => s + c.amount, 0) - spent.reduce((s, e) => s + e.amount, 0);
+        if (amount > available) {
+          throw httpError(400, `Insufficient room fund balance (available: ${inr(Math.max(0, available))})`);
+        }
+        const [created] = await Expense.create(
+          [{ roomId: req.user.roomId, title, amount, category, paidBy: req.user.id, splits: [], fromFund: true, createdBy: req.user.id, date: todayStr() }],
+          session ? { session } : {}
+        );
+        return created;
+      })
+    );
     return res.status(201).json({ id: expense._id });
   }
 
@@ -58,9 +93,16 @@ export async function addExpense(req, res) {
 }
 
 export async function deleteExpense(req, res) {
-  const e = await Expense.findOne({ _id: req.params.id, roomId: req.user.roomId });
+  const [e, room] = await Promise.all([
+    Expense.findOne({ _id: req.params.id, roomId: req.user.roomId }),
+    Room.findById(req.user.roomId, 'fundCollectorId'),
+  ]);
   if (!e) throw httpError(404, 'Expense not found');
-  if (req.user.role !== 'admin' && String(e.createdBy) !== req.user.id && String(e.paidBy) !== req.user.id) throw httpError(403, 'Only the person who added it can delete it');
+  if (e.fromFund) {
+    if (!(await isFundManager(req, room))) throw httpError(403, 'Only the admin or fund collector can delete a fund expense');
+  } else if (req.user.role !== 'admin' && String(e.createdBy) !== req.user.id && String(e.paidBy) !== req.user.id) {
+    throw httpError(403, 'Only the person who added it can delete it');
+  }
   await e.deleteOne();
   res.status(204).end();
 }
@@ -76,45 +118,67 @@ export async function markPaid(req, res) {
   const receiver = await User.findOne({ _id: to, roomId: req.user.roomId });
   if (!receiver || to === req.user.id) throw httpError(400, 'Pick who you paid');
 
-  const owes = await netBetween(req.user.roomId, req.user.id, to);
-  const waiting = (await Settlement.find({ roomId: req.user.roomId, from: req.user.id, to, status: 'marked' })).reduce((s, p) => s + p.amount, 0);
-  if (amount + waiting > owes) throw httpError(400, `You owe ${receiver.name} only ${inr(Math.max(0, owes - waiting))} more`);
+  const s = await withLock(`settle:${req.user.roomId}:${req.user.id}:${to}`, () =>
+    withOptionalTransaction(async (session) => {
+      const owes = await netBetween(req.user.roomId, req.user.id, to);
+      const pending = await Settlement.find({ roomId: req.user.roomId, from: req.user.id, to, status: 'marked' }).session(session);
+      const waiting = pending.reduce((sum, p) => sum + p.amount, 0);
+      if (amount + waiting > owes) {
+        throw httpError(400, `You owe ${receiver.name} only ${inr(Math.max(0, owes - waiting))} more`);
+      }
+      const [created] = await Settlement.create(
+        [{ roomId: req.user.roomId, from: req.user.id, to, amount }],
+        session ? { session } : {}
+      );
+      return created;
+    })
+  );
 
-  const s = await Settlement.create({ roomId: req.user.roomId, from: req.user.id, to, amount });
   const me = await User.findById(req.user.id);
   sendToUsers([to], { title: `${me.name} says they paid you ${inr(amount)}`, body: 'Open Money to confirm.' }).catch(console.error);
   res.status(201).json({ id: s._id });
 }
 
-async function loadMarked(id, roomId) {
-  const s = await Settlement.findOne({ _id: id, roomId });
-  if (!s) throw httpError(404, 'Payment not found');
-  if (s.status !== 'marked') throw httpError(409, `Already ${s.status}`);
-  return s;
-}
-
 export async function confirmPayment(req, res) {
-  const s = await loadMarked(req.params.id, req.user.roomId);
-  if (String(s.to) !== req.user.id) throw httpError(403, 'Only the receiver can confirm');
-  s.status = 'confirmed';
-  await s.save();
+  const s = await Settlement.findOneAndUpdate(
+    { _id: req.params.id, roomId: req.user.roomId, to: req.user.id, status: 'marked' },
+    { status: 'confirmed' },
+    { new: true }
+  );
+  if (!s) {
+    const existing = await Settlement.findOne({ _id: req.params.id, roomId: req.user.roomId });
+    if (!existing) throw httpError(404, 'Payment not found');
+    if (String(existing.to) !== req.user.id) throw httpError(403, 'Only the receiver can confirm');
+    throw httpError(409, `Already ${existing.status}`);
+  }
   sendToUsers([s.from], { title: 'Payment confirmed', body: `${inr(s.amount)} received. You are settled up.` }).catch(console.error);
   res.json({ ok: true });
 }
 
 export async function rejectPayment(req, res) {
-  const s = await loadMarked(req.params.id, req.user.roomId);
-  if (String(s.to) !== req.user.id) throw httpError(403, 'Only the receiver can reject');
-  s.status = 'rejected';
-  await s.save();
+  const s = await Settlement.findOneAndUpdate(
+    { _id: req.params.id, roomId: req.user.roomId, to: req.user.id, status: 'marked' },
+    { status: 'rejected' },
+    { new: true }
+  );
+  if (!s) {
+    const existing = await Settlement.findOne({ _id: req.params.id, roomId: req.user.roomId });
+    if (!existing) throw httpError(404, 'Payment not found');
+    if (String(existing.to) !== req.user.id) throw httpError(403, 'Only the receiver can reject');
+    throw httpError(409, `Already ${existing.status}`);
+  }
   sendToUsers([s.from], { title: 'Payment not received', body: `${inr(s.amount)} was not received. Please check and try again.` }).catch(console.error);
   res.json({ ok: true });
 }
 
 export async function cancelPayment(req, res) {
-  const s = await loadMarked(req.params.id, req.user.roomId);
-  if (String(s.from) !== req.user.id) throw httpError(403, 'Only you can cancel your payment');
-  await s.deleteOne();
+  const s = await Settlement.findOneAndDelete({ _id: req.params.id, roomId: req.user.roomId, from: req.user.id, status: 'marked' });
+  if (!s) {
+    const existing = await Settlement.findOne({ _id: req.params.id, roomId: req.user.roomId });
+    if (!existing) throw httpError(404, 'Payment not found');
+    if (String(existing.from) !== req.user.id) throw httpError(403, 'Only you can cancel your payment');
+    throw httpError(409, `Already ${existing.status}`);
+  }
   res.status(204).end();
 }
 
