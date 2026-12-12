@@ -9,7 +9,14 @@ A full-stack **MERN** (MongoDB, Express.js, React.js, Node.js) mobile-first web 
 
 ## Problem Statement
 
-Shared rooms and student flats often struggle with unfair chore distribution, forgotten duties, confusion over what to cook, messy expense tracking, and scattered notes across chat apps. **Room Duty** solves this in one lightweight app where any group can create a private room, customize their own duties, invite roommates with a 6-character room code, and let the system split work fairly every day.
+Living with roommates in a hostel, PG, or shared flat comes with everyday coordination headaches that usually end up in messy WhatsApp groups:
+
+1. **Unfair or forgotten chores:** Without a fair rotation, the same people end up cooking, cleaning, or filling water again and again. Whenever a roommate goes home or a new person moves in, manual duty charts break down.
+2. **Daily "what should we cook?" confusion:** With everyone in class or at the office, nobody knows what ingredients are in the kitchen or agrees on lunch and dinner in time.
+3. **Messy expense & room-fund tracking:** Splitting groceries, tracking who paid whom, checking UPI payments, and managing a monthly room fund manually leads to confusion and missed balances.
+4. **No single place for daily updates:** House rules, shopping lists, and knowing who is actually in the room today get buried in chat messages.
+
+**Room Duty solves all of this in one simple app.** Any group can create a private room, customize their own duties, and invite roommates with an 8-character room code. From there, duties split and rotate automatically based on how many members are currently in the room, while everyone can vote on meals, split bills with UPI QR codes, share notes, and get timely push reminders.
 
 ---
 
@@ -17,7 +24,7 @@ Shared rooms and student flats often struggle with unfair chore distribution, fo
 
 - **Welcome, Sign Up & Sign In:** JWT-authenticated user accounts with `bcryptjs` password hashing.
 - **Create Room or Join via Room Code:**
-  - **Create Room:** Name your room, customize duties (rename, add custom duties, set *Once/day* vs *Lunch & Dinner*, people required, and star-rating toggle), and receive a unique 6-character room code.
+  - **Create Room:** Name your room, customize duties (rename, add custom duties, set *Once/day* vs *Lunch & Dinner*, people required, and star-rating toggle), and receive a unique 8-character room code.
   - **Join Room:** Enter a room code to join an existing room and automatically trigger duty re-splitting across all members.
 - **Automatic Fair Duty Splitting (`1..N` Members):**
   - Balances daily assignments using each member's weekly duty load and duty-type history.
