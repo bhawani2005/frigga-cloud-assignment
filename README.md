@@ -164,14 +164,14 @@ npm run build
 
 > **Live App:** https://frigga-cloud-assignment.vercel.app
 
-<!-- Add screenshots into docs/screenshots/ and update the filenames below -->
 | Screen | Preview |
 |---|---|
-| Welcome & Sign In | `docs/screenshots/welcome.png` |
-| Create / Join Room & Duty Customizer | `docs/screenshots/room-setup.png` |
-| Daily Duties Dashboard | `docs/screenshots/home.png` |
-| Weekly Roster & Leaderboard | `docs/screenshots/roster.png` |
-| Expenses, Room Fund & UPI | `docs/screenshots/money.png` |
+| Welcome | ![Welcome](docs/screenshots/welcome.png) |
+| Create Account | ![Create Account](docs/screenshots/signup.png) |
+| Create Room & Duty Customizer | ![Create Room](docs/screenshots/create-room.png) |
+| Weekly Roster | ![Weekly Roster](docs/screenshots/roster.png) |
+| Money & Splits | ![Money](docs/screenshots/money.png) |
+| Collaborative Notepad | ![Notepad](docs/screenshots/notes.png) |
 
 ---
 
