@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useLive } from '../lib/live.js';
 import { LOCATION } from '../utils/constants.js';
 import DutyEditor from '../components/DutyEditor.jsx';
+import { ThemeCard } from '../components/ThemeToggle.jsx';
 
 function RoomInviteCard({ room }) {
   const [copied, setCopied] = useState(false);
@@ -184,6 +185,7 @@ export default function Team() {
 
       {meAway && <AwayCard me={meAway} onChange={load} />}
       {user.role === 'admin' && <ModifyDutiesCard room={room} onSaved={load} />}
+      <ThemeCard />
       <UpiCard />
 
       <h2>Team ({members.length})</h2>

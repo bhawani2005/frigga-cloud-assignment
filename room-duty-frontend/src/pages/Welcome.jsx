@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, CalendarCheck2, Home as HomeIcon, Users, Wallet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import ThemeToggle from '../components/ThemeToggle.jsx';
 
 export default function Welcome() {
   const { login, register } = useAuth();
@@ -36,7 +37,10 @@ export default function Welcome() {
   if (step === 'welcome') {
     return (
       <div className="app login">
-        <div className="logo"><HomeIcon color="#fff" size={30} /></div>
+        <div className="row between">
+          <div className="logo"><HomeIcon color="#fff" size={30} /></div>
+          <ThemeToggle />
+        </div>
         <h1 className="big">Room Duty</h1>
         <p className="muted">Cook, clean, split bills and stay in sync with your roommates — built for any room size.</p>
 

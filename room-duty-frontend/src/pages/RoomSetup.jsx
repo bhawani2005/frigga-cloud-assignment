@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, KeyRound, LogOut, PlusCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import DutyEditor from '../components/DutyEditor.jsx';
+import ThemeToggle from '../components/ThemeToggle.jsx';
 import { DEFAULT_DUTIES } from '../utils/constants.js';
 
 export default function RoomSetup() {
@@ -111,7 +112,10 @@ export default function RoomSetup() {
     <div className="app login">
       <div className="row between">
         <div className="avatar big">{user.name[0]}</div>
-        <button className="chip muted" onClick={logout}><LogOut size={13} /> Log out</button>
+        <div className="row gap">
+          <ThemeToggle />
+          <button className="chip muted" onClick={logout}><LogOut size={13} /> Log out</button>
+        </div>
       </div>
       <h1>Hi {user.name}!</h1>
       <p className="muted">You are signed in. Choose whether to start a new room or join an existing one.</p>

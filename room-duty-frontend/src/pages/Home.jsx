@@ -8,6 +8,7 @@ import { SLOT, groupDuties } from '../utils/duties.js';
 import RateCards from '../components/RateCards.jsx';
 import Leaderboard from '../components/Leaderboard.jsx';
 import SwapPanel from '../components/SwapPanel.jsx';
+import ThemeToggle from '../components/ThemeToggle.jsx';
 import { useLive } from '../lib/live.js';
 
 const names = (d) => d.userIds.map((u) => u.name).join(', ');
@@ -85,7 +86,10 @@ export default function Home() {
             </button>
           )}
         </div>
-        <div className="avatar big">{user.name[0]}</div>
+        <div className="row gap">
+          <ThemeToggle />
+          <div className="avatar big">{user.name[0]}</div>
+        </div>
       </header>
       {error && <p className="error">{error}</p>}
 
