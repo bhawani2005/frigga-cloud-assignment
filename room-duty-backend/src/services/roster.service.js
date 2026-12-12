@@ -68,25 +68,42 @@ async function weeklyLoad(roomId, date) {
 }
 
 /**
- * Evenly assigns all room duties across `workers`.
- * - When there are more workers than slots (`m > S`), extra workers get `rest` (fairly rotated).
+ * Evenly assigns all room duties across `workers`, preserving any already-completed (`existing`) duties for `date`.
+ * - When there are more workers than slots (`m > S`), extra idle workers get `rest` (fairly rotated).
  * - When `m <= S`, everyone works (no forced rest) and extra slots go to members with fewest duties.
  */
-async function assignFairly(room, date, workers, fixedRestIds = []) {
+async function assignFairly(room, date, workers, fixedRestIds = [], existing = []) {
   const roomDuties = room?.duties?.length ? room.duties : DEFAULT_ROOM_DUTIES;
   const m = workers.length;
   if (m === 0) {
     return fixedRestIds.length ? [{ type: 'rest', slots: ['day'], userIds: fixedRestIds }] : [];
   }
 
+  // Track duties already present on `date` (for example, a duty already marked `done` before replanning).
+  const todayCount = new Map();
+  const assignedByDuty = new Map();
+  const seenTodayType = new Set();
+
+  for (const ex of existing) {
+    if (ex.type === 'rest') continue;
+    if (!assignedByDuty.has(ex.type)) assignedByDuty.set(ex.type, [...ex.userIds]);
+    for (const uid of ex.userIds) {
+      const key = `${uid}|${ex.type}`;
+      if (seenTodayType.has(key)) continue;
+      seenTodayType.add(key);
+      todayCount.set(String(uid), (todayCount.get(String(uid)) || 0) + 1);
+    }
+  }
+
   const slotList = [];
   for (const d of roomDuties) {
-    const count = Math.min(d.peopleCount || 1, m);
-    for (let i = 0; i < count; i++) {
+    const target = Math.min(d.peopleCount || 1, m);
+    const already = assignedByDuty.get(d.key)?.length || 0;
+    for (let i = already; i < target; i++) {
       slotList.push({ key: d.key, slots: d.slots?.length ? d.slots : ['day'] });
     }
   }
-  const S = slotList.length;
+  const totalSlots = roomDuties.reduce((s, d) => s + Math.min(d.peopleCount || 1, m), 0);
 
   const { totalCount, typeCount, restCount } = await weeklyLoad(room._id, date);
   const dayNum = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
@@ -97,9 +114,11 @@ async function assignFairly(room, date, workers, fixedRestIds = []) {
   let pool = rotated;
   const extraRest = [];
 
-  if (m > S) {
-    // Only add rest when there are more active members than duty slots.
-    const rankedForWork = [...rotated].sort((a, b) => {
+  if (m > totalSlots) {
+    // Keep anyone who already did a duty today in `pool` so they are never placed on `rest` the same day.
+    const alreadyWorked = rotated.filter((u) => (todayCount.get(String(u._id)) || 0) > 0);
+    const idle = rotated.filter((u) => (todayCount.get(String(u._id)) || 0) === 0);
+    const rankedIdle = [...idle].sort((a, b) => {
       const aid = String(a._id);
       const bid = String(b._id);
       return (
@@ -108,12 +127,10 @@ async function assignFairly(room, date, workers, fixedRestIds = []) {
         rotIdx.get(aid) - rotIdx.get(bid)
       );
     });
-    pool = rankedForWork.slice(0, S);
-    for (const u of rankedForWork.slice(S)) extraRest.push(u._id);
+    const neededFromIdle = Math.max(0, totalSlots - alreadyWorked.length);
+    pool = [...alreadyWorked, ...rankedIdle.slice(0, neededFromIdle)];
+    for (const u of rankedIdle.slice(neededFromIdle)) extraRest.push(u._id);
   }
-
-  const todayCount = new Map();
-  const assignedByDuty = new Map();
 
   for (const s of slotList) {
     if (!assignedByDuty.has(s.key)) assignedByDuty.set(s.key, []);
@@ -150,25 +167,28 @@ async function assignFairly(room, date, workers, fixedRestIds = []) {
   return plan;
 }
 
-export async function planFor(room, date, users) {
+export async function planFor(room, date, users, existing = []) {
   const day = weekday(date);
   const n = users.length;
   if (n === 0) return [];
 
   if (day !== 0) {
-    return assignFairly(room, date, users);
+    return assignFairly(room, date, users, [], existing);
   }
 
-  // Sunday: weekly top performer gets rest (when 4+ active members); otherwise everyone shares duties.
-  if (n < 4) return assignFairly(room, date, users);
+  if (n < 4) return assignFairly(room, date, users, [], existing);
 
   const dayNum = Math.floor(Date.parse(`${date}T00:00:00Z`) / 86400000);
   const k = Math.floor(dayNum / 7) % n;
   const rotated = users.slice(k).concat(users.slice(0, k));
   const { top } = await leaderboard(room, weekStart(date));
-  const restUser = (top && users.find((u) => String(u._id) === top.userId)) || rotated[0];
+  const workedToday = new Set(existing.filter((e) => e.type !== 'rest').flatMap((e) => e.userIds.map(String)));
+  const candidateRest = (top && users.find((u) => String(u._id) === top.userId)) || rotated[0];
+  const restUser = workedToday.has(String(candidateRest._id))
+    ? rotated.find((u) => !workedToday.has(String(u._id))) || candidateRest
+    : candidateRest;
   const others = rotated.filter((u) => String(u._id) !== String(restUser._id));
-  return assignFairly(room, date, others, [restUser._id]);
+  return assignFairly(room, date, others, [restUser._id], existing);
 }
 
 /** Deletes pending/rest duties from `date` onward for `roomId` so they regenerate cleanly. */
@@ -176,7 +196,7 @@ export async function replanFrom(date, roomId) {
   await Duty.deleteMany({ roomId, date: { $gte: date }, status: { $in: ['pending', 'rest'] } });
 }
 
-/** Ensures the day's duties exist for the given room (skipping days before the room existed). */
+/** Ensures every expected duty slot for the day exists (including missing slots after partial replanning). */
 export async function ensureDuties(roomOrId, date) {
   const room = roomOrId?.duties ? roomOrId : await Room.findById(roomOrId);
   if (!room) return [];
@@ -185,11 +205,25 @@ export async function ensureDuties(roomOrId, date) {
   if (date < roomStart) return [];
   if (weekday(date) === 0 && !sundayReady(date)) return [];
 
+  const roomDuties = room.duties?.length ? room.duties : DEFAULT_ROOM_DUTIES;
+  const expectedKeys = roomDuties.flatMap((d) =>
+    (d.slots?.length ? d.slots : ['day']).map((slot) => `${d.key}|${slot}`)
+  );
+
   const existing = await Duty.find({ roomId: room._id, date });
-  if (existing.length) return existing;
+  const existingKeys = new Set(existing.map((d) => `${d.type}|${d.slot}`));
+  if (existing.length > 0 && expectedKeys.every((k) => existingKeys.has(k))) {
+    return existing;
+  }
 
   const users = await activeUsers(room._id, date);
-  if (users.length < 1) return [];
-  await insert(docsFor(room._id, date, await planFor(room, date, users)));
-  return Duty.find({ roomId: room._id, date });
+  if (users.length < 1) return existing;
+
+  const plan = await planFor(room, date, users, existing);
+  const missingDocs = docsFor(room._id, date, plan).filter((doc) => !existingKeys.has(`${doc.type}|${doc.slot}`));
+  if (missingDocs.length) {
+    await insert(missingDocs);
+    return Duty.find({ roomId: room._id, date });
+  }
+  return existing;
 }
