@@ -183,24 +183,22 @@ During development, the **Code0 VS Code Extension** (`frigga.code0`) was used to
 
 ### Specific Tasks Using Code0
 
-> *(Update these entries with the exact Code0 sessions you ran and verified in VS Code)*
+1. **Full-Stack Security & Vulnerability Review (`room-duty-backend` & `room-duty-frontend`):**
+   - **How Code0 helped:** Audited both backend controllers/services and frontend API/SSE clients, identifying unauthorized `fromFund: true` expense creation (`money.controller.js`), missing sufficient-balance and race-safe checks on fund/settlement mutations, empty `cookIds` bypassing meal-manager restrictions (`meal.service.js`), weak room code entropy & unthrottled joins (`room.controller.js`), 4-character password allowance (`auth.controller.js`), and the 30-day JWT exposed in the SSE query string (`live.js` & `src/lib/live.js`).
+   - **Independent verification:** Tested each scenario against MongoDB Atlas (confirming `403` for unauthorized fund spending, `400` for insufficient fund balance and short passwords, `401` for query-string SSE auth, and `200 text/event-stream` for `Authorization`-header SSE).
+   - **Outcome:** Fixed all 6 findings across backend and frontend, added per-room locks (`locks.js`) with optional MongoDB transactions, and shipped the secured build (`345f4c0`).
 
-1. **Automated Unit Testing (`room-duty-backend`):**
-   - **How Code0 helped:** Generated unit tests for duty splitting (`assignFairly` / `planFor`), integer-paise expense splits (`splitEqually`), and time-penalty scoring (`computeTimeScore`).
-   - **Independent verification:** Reviewed assertions for 2–8 member rooms and conditional rest rules, ran `npm test`, and verified all cases passed.
-   - **Outcome:** Added a repeatable test suite to validate core scheduling and money math without hitting production data.
+2. **Automated Backend Unit Testing (`room-duty-backend/tests/unit.test.js`):**
+   - **How Code0 helped:** Created a Mongo-free `node:test` suite (`npm test`) covering `splitEqually` and `settlePlan` (`money.service.js`), `computeTimeScore` and `dutyScore` (`score.service.js`), and `normalizeDuties` (`room.controller.js`), and flagged that explicitly passing `key: "rest"` needed an explicit rejection in `normalizeDuties`.
+   - **Independent verification:** Reviewed all 7 test assertions, inspected the `rest`-key guard added in `room.controller.js`, and ran `npm test` in VS Code terminal.
+   - **Outcome:** All 7 unit tests pass (`pass 7, fail 0`) with zero external test dependencies.
 
-2. **Input Validation & Edge-Case Review (`room.controller.js` / `note.controller.js`):**
-   - **How Code0 helped:** Audited room creation, room code joining, duty modification, and note permission inputs for missing validation or authorization gaps.
-   - **Independent verification:** Tested invalid room codes, duplicate email registration, and unauthorized non-admin duty edits via HTTP requests and UI forms.
-   - **Outcome:** Confirmed proper `400`/`403`/`404`/`409` responses and `roomId` isolation across rooms.
+3. **Duty-Splitting Algorithm Walkthrough (`room-duty-backend/src/services/roster.service.js`):**
+   - **How Code0 helped:** Explained the interaction between `weeklyLoad`, `assignFairly`, `planFor`, and `ensureDuties` across rooms of different sizes, including how `rest` is added only when active members outnumber duty slots and how pre-creation dates are skipped.
+   - **Independent verification:** Cross-checked the logic against multi-room schedules (2 to 8 members) and verified live behavior in the Weekly Roster view.
+   - **Outcome:** Confirmed fair rotation (`max - min <= 1`) and full understanding of the scheduling module for technical review.
 
-3. **Algorithm Walkthrough & Optimization (`roster.service.js`):**
-   - **How Code0 helped:** Explained how `weeklyLoad` and `assignFairly` balance work counts across variable room sizes and handle dates prior to `room.createdAt`.
-   - **Independent verification:** Traced multi-day schedules across 2-member to 8-member test cases and checked the live Weekly Roster matrix in the browser.
-   - **Outcome:** Verified even distribution (`max - min <= 1`) and ensured no pre-creation fake missed duties appear on the leaderboard.
-
-4. **Frontend Component Review (`DutyEditor.jsx` / `Roster.jsx`):**
-   - **How Code0 helped:** Reviewed dynamic duty badge rendering (`getDutyMeta`) and responsive table layout for mobile viewports.
-   - **Independent verification:** Tested adding custom duties in the UI, switching between `Once/day` and `Lunch & Dinner`, and inspecting the 7-day matrix on narrow screens.
-   - **Outcome:** Confirmed `npm run build` succeeded cleanly and all duties display without layout clipping.
+4. **Frontend UI & Build Verification (`DutyEditor.jsx` & `Roster.jsx`):**
+   - **How Code0 helped:** Reviewed dynamic duty customization (`DutyEditor.jsx`) and multi-duty weekly table rendering (`Roster.jsx`) for edge cases and narrow-screen responsiveness.
+   - **Independent verification:** Ran `npm run build` in `room-duty-frontend` (succeeded in 2.39s, `1608` modules transformed) and tested the live Vercel deployment.
+   - **Outcome:** Confirmed clean production builds and verified custom duties and schedules render properly across mobile and desktop screens.

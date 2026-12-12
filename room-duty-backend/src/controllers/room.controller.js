@@ -44,6 +44,7 @@ export function normalizeDuties(raw) {
     }
 
     let key = String(item?.key || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (key === 'rest') throw httpError(400, 'The rest duty key is reserved');
     if (!key || usedKeys.has(key)) {
       const base = slugifyKey(label, idx);
       key = base;
